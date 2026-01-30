@@ -10,9 +10,11 @@ import requests
 logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
                     level=logging.INFO)
 
-TOKEN = 'YOUR_TELEGRAM_BOT_TOKEN'
+TOKEN = os.environ.get('TELEGRAM_BOT_TOKEN')
 API_URL = 'https://api.qwen.com/v1/ask'
 PAYMENT_PROVIDER = 'yookassa'
+SUCCESS_STATUS_CODE = 200
+PAYMENT_SUCCEEDED_STATUS = 'succeeded'
 
 def start(update: Update, context: CallbackContext):
     """Send a message when the command /start is issued."""
@@ -25,29 +27,38 @@ def help_command(update: Update, context: CallbackContext):
 def ask_question(update: Update, context: CallbackContext):
     """Send a message when a user asks a question."""
     user_id = update.effective_user.id
-    question = update.message.text
-    response = requests.post(API_URL, json={'question': question})
-    if response.status_code == 200:
+    question = update.message.text.strip()
+    if not question:
+        context.bot.send_message(chat_id=update.effective_chat.id, text='Пожалуйста, введите вопрос.')
+        return
+    try:
+        response = requests.post(API_URL, json={'question': question}, timeout=10)
+        response.raise_for_status()
         answer = response.json()['answer']
         context.bot.send_message(chat_id=update.effective_chat.id, text=answer)
-    else:
+    except requests.RequestException as e:
+        logging.error(f'Error sending request: {e}')
         context.bot.send_message(chat_id=update.effective_chat.id, text='Ошибка при отправке запроса.')
 
 def payment_callback(update: Update, context: CallbackContext):
     """Handle payment callback."""
     user_id = update.effective_user.id
-    payment_id = update.message.text
-    # Verify payment with payment provider
-    payment_provider_url = f'https://yookassa.ru/api/v3/payments/{payment_id}'
-    response = requests.get(payment_provider_url)
-    if response.status_code == 200:
+    payment_id = update.message.text.strip()
+    if not payment_id.isdigit():
+        context.bot.send_message(chat_id=update.effective_chat.id, text='Недопустимый идентификатор платежа.')
+        return
+    try:
+        payment_provider_url = f'https://yookassa.ru/api/v3/payments/{payment_id}'
+        response = requests.get(payment_provider_url, timeout=10)
+        response.raise_for_status()
         payment_status = response.json()['status']
-        if payment_status == 'succeeded':
+        if payment_status == PAYMENT_SUCCEEDED_STATUS:
             # Update user subscription
             context.bot.send_message(chat_id=update.effective_chat.id, text='Платеж успешно обработан.')
         else:
             context.bot.send_message(chat_id=update.effective_chat.id, text='Платеж не был успешно обработан.')
-    else:
+    except requests.RequestException as e:
+        logging.error(f'Error sending request: {e}')
         context.bot.send_message(chat_id=update.effective_chat.id, text='Ошибка при обработке платежа.')
 
 def main():
@@ -66,11 +77,3 @@ def main():
 
 if __name__ == '__main__':
     main()
-
-Чтобы подключить платежку, вам нужно зарегистрироваться на сайте [YooKassa](https://yookassa.ru/) и получить API-ключ. Затем, вам нужно будет настроить webhook для обработки платежей.
-
-Также, вам нужно будет создать базу данных для хранения информации о пользователях и их подписках.
-
-Чтобы добавить функционал для каждого пользователя, вам нужно будет создать отдельную таблицу в базе данных для хранения информации о каждом пользователе.
-
-Примечание: Это базовый пример и требует доработки для полноценного функционирования.
