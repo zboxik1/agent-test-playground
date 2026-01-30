@@ -11,20 +11,24 @@ from typing import Optional
 logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
                     level=logging.INFO)
 
-def get_environment_variable(var_name: str) -> Optional[str]:
+class EnvironmentVariableError(Exception):
+    """Исключение для переменных окружения."""
+    pass
+
+def get_environment_variable(var_name: str) -> str:
     """Получить переменную окружения."""
     var = os.environ.get(var_name)
     if not var:
-        logging.error(f'{var_name} is not set. Please set this variable in your environment.')
-        exit(1)
+        raise EnvironmentVariableError(f'{var_name} is not set. Please set this variable in your environment.')
     return var
 
-TOKEN: Optional[str] = get_environment_variable('TELEGRAM_BOT_TOKEN')
-API_URL: Optional[str] = get_environment_variable('API_URL')
-PAYMENT_PROVIDER: Optional[str] = get_environment_variable('PAYMENT_PROVIDER')
+TOKEN = get_environment_variable('TELEGRAM_BOT_TOKEN')
+API_URL = get_environment_variable('API_URL')
+PAYMENT_PROVIDER = get_environment_variable('PAYMENT_PROVIDER')
 
 SUCCESS_STATUS_CODE = 200
 PAYMENT_SUCCEEDED_STATUS = 'succeeded'
+CONNECTION_TIMEOUT = 10
 
 def start(update: Update, context: CallbackContext) -> None:
     """Отправить сообщение при команде /start."""
@@ -58,14 +62,8 @@ def ask_question(update: Update, context: CallbackContext) -> None:
                 logging.error(f'Error sending message: {e}')
             return
         try:
-            response = requests.post(API_URL, json={'question': question}, timeout=10)
-            if response.status_code != SUCCESS_STATUS_CODE:
-                logging.error(f'Error sending request: {response.status_code}')
-                try:
-                    context.bot.send_message(chat_id=update.effective_chat.id, text='Ошибка при отправке запроса.')
-                except TelegramError as e:
-                    logging.error(f'Error sending message: {e}')
-                return
+            response = requests.post(API_URL, json={'question': question}, timeout=CONNECTION_TIMEOUT)
+            response.raise_for_status()
             try:
                 answer = response.json()['answer']
                 try:
@@ -78,7 +76,7 @@ def ask_question(update: Update, context: CallbackContext) -> None:
                     context.bot.send_message(chat_id=update.effective_chat.id, text='Ошибка при обработке ответа.')
                 except TelegramError as e:
                     logging.error(f'Error sending message: {e}')
-        except (requests.RequestException, ConnectionError) as e:
+        except requests.RequestException as e:
             logging.error(f'Error sending request: {e}')
             try:
                 context.bot.send_message(chat_id=update.effective_chat.id, text='Ошибка при отправке запроса.')
@@ -100,14 +98,8 @@ def payment_callback(update: Update, context: CallbackContext) -> None:
             return
         try:
             payment_provider_url = f'https://{PAYMENT_PROVIDER}/api/v3/payments/{payment_id}'
-            response = requests.get(payment_provider_url, timeout=10)
-            if response.status_code != SUCCESS_STATUS_CODE:
-                logging.error(f'Error sending request: {response.status_code}')
-                try:
-                    context.bot.send_message(chat_id=update.effective_chat.id, text='Ошибка при обработке платежа.')
-                except TelegramError as e:
-                    logging.error(f'Error sending message: {e}')
-                return
+            response = requests.get(payment_provider_url, timeout=CONNECTION_TIMEOUT)
+            response.raise_for_status()
             try:
                 payment_status = response.json()['status']
                 if payment_status == PAYMENT_SUCCEEDED_STATUS:
@@ -127,7 +119,7 @@ def payment_callback(update: Update, context: CallbackContext) -> None:
                     context.bot.send_message(chat_id=update.effective_chat.id, text='Ошибка при обработке ответа.')
                 except TelegramError as e:
                     logging.error(f'Error sending message: {e}')
-        except (requests.RequestException, ConnectionError) as e:
+        except requests.RequestException as e:
             logging.error(f'Error sending request: {e}')
             try:
                 context.bot.send_message(chat_id=update.effective_chat.id, text='Ошибка при обработке платежа.')
@@ -154,4 +146,7 @@ def main() -> None:
         logging.error(f'Error starting bot: {e}')
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except EnvironmentVariableError as e:
+        logging.error(e)
