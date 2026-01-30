@@ -11,28 +11,23 @@ from typing import Optional
 logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
                     level=logging.INFO)
 
-TOKEN: Optional[str] = os.environ.get('TELEGRAM_BOT_TOKEN')
-if not TOKEN:
-    logging.error('TELEGRAM_BOT_TOKEN is not set')
-    exit(1)
+def get_environment_variable(var_name: str) -> Optional[str]:
+    """Получить переменную окружения."""
+    var = os.environ.get(var_name)
+    if not var:
+        logging.error(f'{var_name} is not set. Please set this variable in your environment.')
+        exit(1)
+    return var
 
-API_URL: Optional[str] = os.environ.get('API_URL')
-if not API_URL:
-    logging.error('API_URL is not set')
-    exit(1)
-
-PAYMENT_PROVIDER: Optional[str] = os.environ.get('PAYMENT_PROVIDER')
-if not PAYMENT_PROVIDER:
-    logging.error('PAYMENT_PROVIDER is not set')
-    exit(1)
+TOKEN: Optional[str] = get_environment_variable('TELEGRAM_BOT_TOKEN')
+API_URL: Optional[str] = get_environment_variable('API_URL')
+PAYMENT_PROVIDER: Optional[str] = get_environment_variable('PAYMENT_PROVIDER')
 
 SUCCESS_STATUS_CODE = 200
 PAYMENT_SUCCEEDED_STATUS = 'succeeded'
 
 def start(update: Update, context: CallbackContext) -> None:
-    """
-    Send a message when the command /start is issued.
-    """
+    """Отправить сообщение при команде /start."""
     try:
         if update.effective_user and update.effective_chat:
             context.bot.send_message(chat_id=update.effective_chat.id, text='Привет! Я бот для общения с нейронкой.')
@@ -42,9 +37,7 @@ def start(update: Update, context: CallbackContext) -> None:
         logging.error(f'Error sending message: {e}')
 
 def help_command(update: Update, context: CallbackContext) -> None:
-    """
-    Send a message when the command /help is issued.
-    """
+    """Отправить сообщение при команде /help."""
     try:
         if update.effective_user and update.effective_chat:
             context.bot.send_message(chat_id=update.effective_chat.id, text='Чтобы задать вопрос, просто напишите его в чат.')
@@ -54,9 +47,7 @@ def help_command(update: Update, context: CallbackContext) -> None:
         logging.error(f'Error sending message: {e}')
 
 def ask_question(update: Update, context: CallbackContext) -> None:
-    """
-    Send a message when a user asks a question.
-    """
+    """Отправить сообщение при вопросе пользователя."""
     if update.effective_user and update.effective_chat:
         user_id = update.effective_user.id
         question = update.message.text.strip()
@@ -68,7 +59,13 @@ def ask_question(update: Update, context: CallbackContext) -> None:
             return
         try:
             response = requests.post(API_URL, json={'question': question}, timeout=10)
-            response.raise_for_status()
+            if response.status_code != SUCCESS_STATUS_CODE:
+                logging.error(f'Error sending request: {response.status_code}')
+                try:
+                    context.bot.send_message(chat_id=update.effective_chat.id, text='Ошибка при отправке запроса.')
+                except TelegramError as e:
+                    logging.error(f'Error sending message: {e}')
+                return
             try:
                 answer = response.json()['answer']
                 try:
@@ -91,9 +88,7 @@ def ask_question(update: Update, context: CallbackContext) -> None:
         logging.error('Effective user or chat is None')
 
 def payment_callback(update: Update, context: CallbackContext) -> None:
-    """
-    Handle payment callback.
-    """
+    """Обработать callback платежа."""
     if update.effective_user and update.effective_chat:
         user_id = update.effective_user.id
         payment_id = update.message.text.strip()
@@ -106,7 +101,13 @@ def payment_callback(update: Update, context: CallbackContext) -> None:
         try:
             payment_provider_url = f'https://{PAYMENT_PROVIDER}/api/v3/payments/{payment_id}'
             response = requests.get(payment_provider_url, timeout=10)
-            response.raise_for_status()
+            if response.status_code != SUCCESS_STATUS_CODE:
+                logging.error(f'Error sending request: {response.status_code}')
+                try:
+                    context.bot.send_message(chat_id=update.effective_chat.id, text='Ошибка при обработке платежа.')
+                except TelegramError as e:
+                    logging.error(f'Error sending message: {e}')
+                return
             try:
                 payment_status = response.json()['status']
                 if payment_status == PAYMENT_SUCCEEDED_STATUS:
@@ -136,9 +137,7 @@ def payment_callback(update: Update, context: CallbackContext) -> None:
         logging.error('Effective user or chat is None')
 
 def main() -> None:
-    """
-    Start the bot.
-    """
+    """Запустить бота."""
     try:
         updater = Updater(TOKEN, use_context=True)
 
