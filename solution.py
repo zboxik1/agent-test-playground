@@ -1,4 +1,4 @@
-**solution.py:**
+#### solution.py
 
 def add(a, b):
     """
@@ -14,7 +14,7 @@ def add(a, b):
     return a + b
 
 
-**test_solution.py:**
+#### test_solution.py
 
 import unittest
 from solution import add
