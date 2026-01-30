@@ -1,7 +1,5 @@
 **solution.py:**
 
-# Пример кода решения (solution.py)
-
 def add(a, b):
     """
     Функция для сложения двух чисел.
@@ -14,7 +12,6 @@ def add(a, b):
         int, float: Сумма двух чисел.
     """
     return a + b
-
 
 
 **test_solution.py:**
